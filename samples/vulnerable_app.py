@@ -66,5 +66,11 @@ def connect():
     return sqlite3.connect("app.db", password="hunter2")   # SEC003 (keyword)
 
 
+def read_user_file():
+    name = input("File name: ")
+    with open("/var/data/" + name) as fh:          # SEC013 path traversal
+        return fh.read()
+
+
 if __name__ == "__main__":
     app.run(debug=True)                            # SEC010

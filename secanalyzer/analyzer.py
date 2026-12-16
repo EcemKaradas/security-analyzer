@@ -36,6 +36,9 @@ RULES = {
                "Use tempfile.mkstemp or tempfile.NamedTemporaryFile."),
     "SEC012": ("LOW", "Missing type hints (type safety)",
                "Add parameter and return annotations and check them with mypy."),
+    "SEC013": ("HIGH", "Path traversal (user-controlled file path)",
+               "Sanitize the name with os.path.basename or werkzeug's secure_filename, "
+               "or resolve the path and check it stays inside an allowed directory."),
 }
 
 SECRET_WORDS = ("password", "passwd", "pwd", "secret", "api_key", "apikey",
@@ -49,6 +52,19 @@ WEAK_HASHES = {"hashlib.md5", "hashlib.sha1"}
 RANDOM_FUNCS = {"random.random", "random.randint", "random.choice",
                 "random.randrange", "random.getrandbits", "random.choices"}
 SQL_METHODS = {"execute", "executemany", "executescript"}
+
+# --- path traversal (SEC013) ---
+PATH_SINKS = {"open", "io.open", "os.remove", "os.unlink", "shutil.rmtree",
+              "flask.send_file"}
+SANITIZERS = ("os.path.basename", "secure_filename")        # suffix match
+REQUEST_GETTERS = ("request.args.get", "request.form.get", "request.values.get",
+                   "request.GET.get", "request.POST.get")   # suffix match
+REQUEST_MAPS = ("request.args", "request.form", "request.values",
+                "request.GET", "request.POST")              # suffix match
+
+
+def _ends_with(name, suffixes):
+    return bool(name) and any(name == s or name.endswith("." + s) for s in suffixes)
 
 
 @dataclass
@@ -95,6 +111,7 @@ class SecurityVisitor(ast.NodeVisitor):
         self.findings = []
         self.aliases = {}          # local name -> fully qualified name
         self.dynamic_vars = set()  # variables holding dynamically built strings
+        self.user_vars = set()     # variables holding untrusted (user-supplied) data
 
     # ---- helpers -------------------------------------------------------
     def add(self, rule_id, node, detail=""):
@@ -116,6 +133,38 @@ class SecurityVisitor(ast.NodeVisitor):
             parts.append(self.aliases.get(node.id, node.id))
             return ".".join(reversed(parts))
         return None
+
+    def is_user_input(self, node):
+        """True if the expression is, or is built from, untrusted input.
+
+        Sources: input(), sys.argv, Flask/Django request parameters.
+        Sanitizers (os.path.basename, secure_filename) make a value safe.
+        """
+        if isinstance(node, ast.Call):
+            name = self.qualname(node.func)
+            if _ends_with(name, SANITIZERS):
+                return False
+            if name == "input" or _ends_with(name, REQUEST_GETTERS):
+                return True
+            if isinstance(node.func, ast.Attribute) and self.is_user_input(node.func.value):
+                return True  # e.g. input().strip()
+            return (any(self.is_user_input(a) for a in node.args)
+                    or any(self.is_user_input(k.value) for k in node.keywords))
+        if isinstance(node, ast.Name):
+            return node.id in self.user_vars or self.aliases.get(node.id) == "sys.argv"
+        if isinstance(node, ast.Attribute):
+            return self.qualname(node) == "sys.argv"
+        if isinstance(node, ast.Subscript):
+            base = self.qualname(node.value)
+            if base == "sys.argv" or _ends_with(base, REQUEST_MAPS):
+                return True
+            return self.is_user_input(node.value)
+        if isinstance(node, ast.JoinedStr):
+            return any(self.is_user_input(v.value) for v in node.values
+                       if isinstance(v, ast.FormattedValue))
+        if isinstance(node, ast.BinOp):
+            return self.is_user_input(node.left) or self.is_user_input(node.right)
+        return False
 
     @staticmethod
     def kw(node, name):
@@ -162,6 +211,15 @@ class SecurityVisitor(ast.NodeVisitor):
             for t in targets:
                 if isinstance(t, ast.Name):
                     self.dynamic_vars.add(t.id)
+        # taint tracking for SEC013: remember which variables hold user input
+        if value is not None:
+            tainted = self.is_user_input(value)
+            for t in targets:
+                if isinstance(t, ast.Name):
+                    if tainted:
+                        self.user_vars.add(t.id)
+                    else:
+                        self.user_vars.discard(t.id)  # reassigned with a safe value
 
     def visit_Assign(self, node):
         self._check_assignment(node.targets, node.value, node)
@@ -210,6 +268,9 @@ class SecurityVisitor(ast.NodeVisitor):
 
         if name == "tempfile.mktemp":
             self.add("SEC011", node, "tempfile.mktemp()")
+
+        if name in PATH_SINKS and node.args and self.is_user_input(node.args[0]):
+            self.add("SEC013", node, f"{name}() receives a path built from user input")
 
         # SQL injection: cursor.execute(<dynamic string>)
         if isinstance(node.func, ast.Attribute) and node.func.attr in SQL_METHODS and node.args:
