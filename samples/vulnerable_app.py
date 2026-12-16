@@ -1,5 +1,4 @@
-"""Intentionally insecure sample used to demonstrate the analyzer.
-DO NOT use any of this code in a real application."""
+"""Sample input for the analyzer: a small app with common security mistakes."""
 import hashlib
 import os
 import pickle

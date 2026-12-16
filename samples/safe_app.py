@@ -1,4 +1,4 @@
-"""Secure counterpart of vulnerable_app.py: the analyzer should report nothing."""
+"""Fixed version of vulnerable_app.py. The analyzer should report nothing here."""
 import ast
 import hashlib
 import json

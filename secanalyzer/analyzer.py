@@ -319,7 +319,7 @@ class SecurityVisitor(ast.NodeVisitor):
 
 
 def analyze_source(source, filename="<string>"):
-    """Analyze a source string and return a list of Finding objects."""
+    
     try:
         tree = ast.parse(source, filename=filename)
     except SyntaxError as e:
