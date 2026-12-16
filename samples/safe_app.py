@@ -48,6 +48,12 @@ def fetch(url: str) -> requests.Response:
     return requests.get(url, timeout=10)
 
 
+def read_user_file() -> str:
+    name = os.path.basename(input("File name: "))
+    with open(os.path.join("/var/data", name)) as fh:
+        return fh.read()
+
+
 def cleanup() -> str:
     try:
         os.remove("/tmp/x")

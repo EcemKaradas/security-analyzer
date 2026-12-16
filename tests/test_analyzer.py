@@ -40,6 +40,12 @@ class RuleTests(unittest.TestCase):
         ("SEC011", "import tempfile\ntempfile.mktemp()\n",
          "import tempfile\ntempfile.mkstemp()\n"),
         ("SEC012", "def f(a):\n    return a\n", "def f(a: int) -> int:\n    return a\n"),
+        ("SEC013", "open(input())\n", "open('data.txt')\n"),
+        ("SEC013", "name = input()\nopen('/data/' + name)\n",
+         "import os\nname = os.path.basename(input())\nopen('/data/' + name)\n"),
+        ("SEC013", "import sys\nopen(sys.argv[1])\n", "import sys\nopen('a.txt')\n"),
+        ("SEC013", "p = request.args.get('f')\nopen(p)\n", "p = 'a.txt'\nopen(p)\n"),
+        ("SEC013", "open(f'/files/{input()}')\n", "open(f'/files/{1}')\n"),
     ]
 
     def test_rules_detect_and_stay_quiet(self):
@@ -52,6 +58,9 @@ class RuleTests(unittest.TestCase):
     def test_import_alias_resolution(self):
         self.assertIn("SEC007", ids("import hashlib as h\nh.md5(b)\n"))
         self.assertIn("SEC006", ids("from pickle import loads\nloads(b)\n"))
+
+    def test_reassigned_variable_is_no_longer_tainted(self):
+        self.assertNotIn("SEC013", ids("p = input()\np = 'safe.txt'\nopen(p)\n"))
 
     def test_constant_concatenation_is_not_sql_injection(self):
         self.assertNotIn("SEC004", ids("cur.execute('SELECT ' + 'x')\n"))
@@ -67,7 +76,7 @@ class RuleTests(unittest.TestCase):
 class SampleFileTests(unittest.TestCase):
     def test_vulnerable_sample_triggers_every_rule(self):
         found = {f.rule_id for f in analyze_file(ROOT / "samples" / "vulnerable_app.py")}
-        expected = {f"SEC{n:03d}" for n in range(1, 13)}
+        expected = {f"SEC{n:03d}" for n in range(1, 14)}
         self.assertEqual(expected - found, set())
 
     def test_safe_sample_is_clean(self):
