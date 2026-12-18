@@ -2,9 +2,9 @@
 
 A static analysis tool that reads Python source code and reports insecure coding patterns such as SQL injection, hard-coded passwords, unsafe `eval`, and path traversal. It never runs the code it checks. It parses the code into an Abstract Syntax Tree (AST) with Python's `ast` module and walks the tree with a set of rules.
 
-Course project for **Programming Languages** (Topic 13: Programming Language Security Analyzer).
 
-**Team:** Name Surname (Student ID), Name Surname (Student ID)
+
+
 
 **Live demo:** https://security-analyzer-kis9jgjcg4h8hp5utkikpc.streamlit.app/
 
